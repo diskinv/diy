@@ -255,9 +255,13 @@ class AppState: ObservableObject {
             }
 
             let scannedSize = root.size
-            let totalSize = UInt64(totalCapacity)
-            let freeSize = UInt64(availableCapacity)
-            let otherSize = totalSize - freeSize - scannedSize
+            let totalSize = UInt64(max(0, totalCapacity))
+            let freeSize = UInt64(max(0, availableCapacity))
+            // Use saturating subtraction to avoid UInt64 underflow when
+            // scannedSize > totalSize - freeSize (possible due to APFS clones,
+            // hardlinks, or logical vs. allocated size differences).
+            let usedByVolume = totalSize >= freeSize ? totalSize - freeSize : 0
+            let otherSize = usedByVolume > scannedSize ? usedByVolume - scannedSize : 0
 
             if showOtherSpace && otherSize > 0 {
                 let otherItem = FileNode(
