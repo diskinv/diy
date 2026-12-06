@@ -87,11 +87,4 @@ final class FileKindRegistry: @unchecked Sendable {
         }
         return idToKindName[index]
     }
-
-    /// Number of unique kinds registered
-    var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return idToKindName.count
-    }
 }

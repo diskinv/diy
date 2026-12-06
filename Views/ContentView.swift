@@ -37,7 +37,7 @@ struct ContentView: View {
                     Label("Zoom In", systemImage: "plus.magnifyingglass")
                 }
                 .help("Zoom into selected folder")
-                .disabled(appState.selectedNode == nil || !(appState.selectedNode?.isDirectory ?? false))
+                .disabled(!appState.canZoomIn)
 
                 Button(action: { appState.zoomOut() }) {
                     Label("Zoom Out", systemImage: "minus.magnifyingglass")
@@ -156,7 +156,8 @@ struct TreeMapContainerView: View {
                 TreeMapView(
                     root: root,
                     selectedNode: $appState.selectedNode,
-                    colorProvider: { appState.color(for: $0) }
+                    colorProvider: { appState.color(for: $0) },
+                    onZoom: { appState.zoomInto($0) }
                 )
             } else {
                 Color.clear

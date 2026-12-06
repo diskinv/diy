@@ -28,7 +28,6 @@ class AppState: ObservableObject {
 
     @AppStorage("showPhysicalSize") var showPhysicalSize = false
     @AppStorage("showPackageContents") var showPackageContents = false
-    @AppStorage("ignoreCreatorCodes") var ignoreCreatorCodes = true
     @AppStorage("showFreeSpace") var showFreeSpace = true
     @AppStorage("showOtherSpace") var showOtherSpace = true
     @AppStorage("useParallelScanning") var useParallelScanning = true
@@ -109,23 +108,7 @@ class AppState: ObservableObject {
         isScanning = false
         scanProgress = nil
 
-        // Calculate statistics in background (kindName triggers lazy UTType computation)
-        // Don't await - let sidebar populate asynchronously
-        if let root = rootNode {
-            Task.detached { [weak self] in
-                let stats = Self.collectStatistics(from: root)
-                await MainActor.run {
-                    self?.kindStatistics = stats.map { kind, stat in
-                        FileKindStatistic(
-                            kindName: kind,
-                            count: stat.count,
-                            totalSize: stat.size,
-                            color: self?.colorAssigner.color(for: kind) ?? .gray
-                        )
-                    }.sorted { $0.totalSize > $1.totalSize }
-                }
-            }
-        }
+        updateStatistics()
     }
 
     func refresh() async {
@@ -152,6 +135,11 @@ class AppState: ObservableObject {
         if zoomedNode === rootNode {
             zoomedNode = nil
         }
+    }
+
+    func zoomInto(_ node: FileNode) {
+        selectedNode = node
+        zoomIn()
     }
 
     func zoomToRoot() {
@@ -184,28 +172,32 @@ class AppState: ObservableObject {
             }
         }
 
-        // Update statistics in background
-        if let root = rootNode {
-            Task.detached { [weak self] in
-                let stats = Self.collectStatistics(from: root)
-                await MainActor.run {
-                    self?.kindStatistics = stats.map { kind, stat in
-                        FileKindStatistic(
-                            kindName: kind,
-                            count: stat.count,
-                            totalSize: stat.size,
-                            color: self?.colorAssigner.color(for: kind) ?? .gray
-                        )
-                    }.sorted { $0.totalSize > $1.totalSize }
-                }
-            }
-        }
+        updateStatistics()
 
         // Trigger UI refresh
         objectWillChange.send()
     }
 
+    var canZoomIn: Bool {
+        selectedNode?.isDirectory ?? false
+    }
+
     // MARK: - Private Methods
+
+    /// Recompute per-kind statistics off the main thread; the sidebar fills in when done
+    private func updateStatistics() {
+        guard let root = rootNode else { return }
+        Task.detached { [weak self] in
+            let stats = Self.collectStatistics(from: root)
+            await MainActor.run {
+                guard let self else { return }
+                self.kindStatistics = stats.map { kind, stat in
+                    FileKindStatistic(kindName: kind, count: stat.count, totalSize: stat.size,
+                                      color: self.colorAssigner.color(for: kind))
+                }.sorted { $0.totalSize > $1.totalSize }
+            }
+        }
+    }
 
     /// Collect statistics off-main-thread (kindName triggers lazy UTType computation)
     private nonisolated static func collectStatistics(from root: FileNode) -> [String: (count: Int, size: UInt64)] {
@@ -257,12 +249,13 @@ class AppState: ObservableObject {
             let scannedSize = root.size
             let totalSize = UInt64(totalCapacity)
             let freeSize = UInt64(availableCapacity)
-            let otherSize = totalSize - freeSize - scannedSize
+            // Clamp at zero: scanned size can exceed used space (hard links, purgeable files)
+            let usedSize = totalSize > freeSize ? totalSize - freeSize : 0
+            let otherSize = usedSize > scannedSize ? usedSize - scannedSize : 0
 
             if showOtherSpace && otherSize > 0 {
                 let otherItem = FileNode(
                     url: url.appendingPathComponent("<Other Space>"),
-                    name: "Other Space",
                     isDirectory: false,
                     isPackage: false,
                     size: otherSize,
@@ -274,7 +267,6 @@ class AppState: ObservableObject {
             if showFreeSpace && freeSize > 0 {
                 let freeItem = FileNode(
                     url: url.appendingPathComponent("<Free Space>"),
-                    name: "Free Space",
                     isDirectory: false,
                     isPackage: false,
                     size: freeSize,
@@ -282,6 +274,9 @@ class AppState: ObservableObject {
                 )
                 root.children.append(freeItem)
             }
+
+            // Treemap layout expects children sorted by size
+            root.children.sort { $0.size > $1.size }
 
         } catch {
             // Ignore volume info errors

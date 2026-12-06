@@ -24,18 +24,6 @@ private final class ProgressCounter: @unchecked Sendable {
     private var _fileCount = 0
     private var _folderCount = 0
 
-    var fileCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return _fileCount
-    }
-
-    var folderCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return _folderCount
-    }
-
     func incrementFiles() -> (Int, Int) {
         lock.lock()
         defer { lock.unlock() }

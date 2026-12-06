@@ -29,7 +29,7 @@ Disk Inventory Y is a macOS SwiftUI application that visualizes disk space usage
 ### Core Components
 
 - **App/DiskInventoryYApp.swift** - App entry point, single-window application
-- **App/AppState.swift** - Observable state management, orchestrates scanning, statistics calculation
+- **App/AppState.swift** - ObservableObject state management, orchestrates scanning, statistics calculation
 
 ### Models
 
@@ -55,7 +55,7 @@ Disk Inventory Y is a macOS SwiftUI application that visualizes disk space usage
 
 ## Key Patterns
 
-- **SwiftUI + Observable** - `@Observable` macro for reactive state
+- **SwiftUI + ObservableObject** - `AppState` is an `ObservableObject` with `@Published` properties
 - **Actor isolation** - FileScanner actor for thread-safe scanning
 - **Structured concurrency** - Parallel directory scanning with task groups
 - **Memory optimization** - ObjectIdentifier instead of UUID, UInt16 kindId instead of String
@@ -74,7 +74,7 @@ Disk Inventory Y is a macOS SwiftUI application that visualizes disk space usage
 - Minimum deployment: macOS 14.0+
 - Apple Silicon native (arm64)
 - Requires Full Disk Access for scanning protected directories
-- App Sandbox enabled with file read permissions
+- App Sandbox is disabled (see DiskInventoryY.entitlements) so the scanner can read the whole disk
 
 ## Release Process
 

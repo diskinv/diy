@@ -58,7 +58,7 @@ class FileNode: Identifiable {
     }
 
     /// Convenience initializer from URL (extracts path)
-    convenience init(url: URL, name: String? = nil, isDirectory: Bool = false, isPackage: Bool = false,
+    convenience init(url: URL, isDirectory: Bool = false, isPackage: Bool = false,
                      size: UInt64 = 0, type: FileNodeType = .regular) {
         self.init(path: url.path, isDirectory: isDirectory, isPackage: isPackage, size: size, type: type)
     }
@@ -73,11 +73,6 @@ class FileNode: Identifiable {
     /// URL created on-demand when needed for API calls
     var url: URL {
         URL(fileURLWithPath: path)
-    }
-
-    /// File extension derived from path
-    var pathExtension: String {
-        (path as NSString).pathExtension
     }
 
     var kindName: String {
@@ -101,43 +96,6 @@ class FileNode: Identifiable {
         return img
     }
 
-    var displayPath: String {
-        path
-    }
-
-    var isSpecialItem: Bool {
-        type != .regular
-    }
-
-    // MARK: - Tree Operations
-
-    func findNode(at path: [String]) -> FileNode? {
-        guard !path.isEmpty else { return self }
-
-        let targetName = path[0]
-        guard let child = children.first(where: { $0.name == targetName }) else {
-            return nil
-        }
-
-        if path.count == 1 {
-            return child
-        }
-
-        return child.findNode(at: Array(path.dropFirst()))
-    }
-
-    func pathFromRoot() -> [FileNode] {
-        var path: [FileNode] = [self]
-        var current = parent
-
-        while let node = current {
-            path.insert(node, at: 0)
-            current = node.parent
-        }
-
-        return path
-    }
-
     func sortChildrenBySize() {
         children.sort { $0.size > $1.size }
         for child in children where child.isDirectory {
@@ -145,10 +103,8 @@ class FileNode: Identifiable {
         }
     }
 
-    func recalculateSize() {
-        if isDirectory {
-            size = children.reduce(0) { $0 + $1.size }
-        }
+    var isSpecialItem: Bool {
+        type != .regular
     }
 }
 

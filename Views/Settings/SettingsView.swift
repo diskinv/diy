@@ -15,11 +15,6 @@ struct SettingsView: View {
                     Label("General", systemImage: "gear")
                 }
 
-            TreeMapSettingsTab()
-                .tabItem {
-                    Label("TreeMap", systemImage: "square.grid.2x2")
-                }
-
             AboutTab()
                 .tabItem {
                     Label("About", systemImage: "info.circle")
@@ -32,7 +27,6 @@ struct SettingsView: View {
 struct GeneralSettingsTab: View {
     @AppStorage("showPhysicalSize") private var showPhysicalSize = false
     @AppStorage("showPackageContents") private var showPackageContents = false
-    @AppStorage("ignoreCreatorCodes") private var ignoreCreatorCodes = true
     @AppStorage("showFreeSpace") private var showFreeSpace = true
     @AppStorage("showOtherSpace") private var showOtherSpace = true
     @AppStorage("useParallelScanning") private var useParallelScanning = true
@@ -46,11 +40,7 @@ struct GeneralSettingsTab: View {
 
             Section("Packages & Bundles") {
                 Toggle("Show package contents", isOn: $showPackageContents)
-                    .help("Display contents of application bundles and packages")
-
-                Toggle("Ignore creator codes when determining file type", isOn: $ignoreCreatorCodes)
-                    .help("Use file extension instead of legacy creator codes")
-            }
+                    .help("Display contents of application bundles and packages")            }
 
             Section("Volume Display") {
                 Toggle("Show free space", isOn: $showFreeSpace)
@@ -63,41 +53,6 @@ struct GeneralSettingsTab: View {
             Section("Scanning") {
                 Toggle("Parallel scanning", isOn: $useParallelScanning)
                     .help("Scan directories in parallel for faster results. Disable for sequential scanning if you experience issues.")
-            }
-        }
-        .formStyle(.grouped)
-        .padding()
-    }
-}
-
-struct TreeMapSettingsTab: View {
-    @AppStorage("cushionShading") private var cushionShading = true
-    @AppStorage("showLabels") private var showLabels = true
-    @AppStorage("minRectSize") private var minRectSize = 3.0
-
-    var body: some View {
-        Form {
-            Section("Appearance") {
-                Toggle("Cushion shading", isOn: $cushionShading)
-                    .help("Apply gradient shading for a 3D cushion effect")
-
-                Toggle("Show file name labels", isOn: $showLabels)
-                    .help("Display file names on treemap rectangles")
-            }
-
-            Section("Performance") {
-                Slider(value: $minRectSize, in: 1...10, step: 1) {
-                    Text("Minimum rectangle size")
-                } minimumValueLabel: {
-                    Text("1")
-                } maximumValueLabel: {
-                    Text("10")
-                }
-                .help("Minimum size in pixels for treemap rectangles")
-
-                Text("Smaller values show more detail but may be slower")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

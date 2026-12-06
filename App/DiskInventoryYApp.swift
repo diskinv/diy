@@ -30,7 +30,7 @@ struct DiskInventoryYApp: App {
                     appState.zoomIn()
                 }
                 .keyboardShortcut("+")
-                .disabled(appState.selectedNode == nil || !(appState.selectedNode?.isDirectory ?? false))
+                .disabled(!appState.canZoomIn)
 
                 Button("Zoom Out") {
                     appState.zoomOut()

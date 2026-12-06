@@ -19,8 +19,6 @@ struct FileKindStatistic: Identifiable, Hashable {
     }
 
     var formattedCount: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: count)) ?? "\(count)"
+        count.formatted()
     }
 }
