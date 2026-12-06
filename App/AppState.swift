@@ -26,7 +26,7 @@ class AppState: ObservableObject {
 
     // MARK: - Settings
 
-    @AppStorage("showPhysicalSize") var showPhysicalSize = false
+    @AppStorage("showPhysicalSize") var showPhysicalSize = true
     @AppStorage("showPackageContents") var showPackageContents = false
     @AppStorage("showFreeSpace") var showFreeSpace = true
     @AppStorage("showOtherSpace") var showOtherSpace = true

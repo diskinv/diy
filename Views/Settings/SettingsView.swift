@@ -25,7 +25,7 @@ struct SettingsView: View {
 }
 
 struct GeneralSettingsTab: View {
-    @AppStorage("showPhysicalSize") private var showPhysicalSize = false
+    @AppStorage("showPhysicalSize") private var showPhysicalSize = true
     @AppStorage("showPackageContents") private var showPackageContents = false
     @AppStorage("showFreeSpace") private var showFreeSpace = true
     @AppStorage("showOtherSpace") private var showOtherSpace = true
