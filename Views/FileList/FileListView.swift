@@ -14,7 +14,7 @@ struct FileListView: View {
     var body: some View {
         Group {
             if let root = appState.displayRoot {
-                FileOutlineView(root: root, appState: appState)
+                FileOutlineView(root: root, selected: appState.selectedNode, appState: appState)
             }
         }
         .navigationTitle("Files")
@@ -26,6 +26,9 @@ struct FileListView: View {
 /// revealing a selection inside a big folder.)
 struct FileOutlineView: NSViewRepresentable {
     let root: FileNode
+    /// Passed in (not read from appState) so SwiftUI sees the selection change and calls
+    /// updateNSView: root and appState stay the same objects when only the selection moves.
+    let selected: FileNode?
     let appState: AppState
 
     func makeCoordinator() -> Coordinator {
@@ -61,7 +64,7 @@ struct FileOutlineView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        context.coordinator.update(root: root, selected: appState.selectedNode)
+        context.coordinator.update(root: root, selected: selected)
     }
 
     @MainActor
