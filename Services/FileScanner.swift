@@ -18,22 +18,28 @@ private extension Array {
     }
 }
 
-/// Thread-safe counter for progress reporting
+/// Thread-safe scan bookkeeping: progress counts and folders already visited
 private final class ProgressCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var _fileCount = 0
     private var _folderCount = 0
+    private var visitedFolders: Set<FolderIdentity> = []
 
-    var fileCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return _fileCount
+    private struct FolderIdentity: Hashable {
+        let device: dev_t
+        let inode: ino_t
     }
 
-    var folderCount: Int {
+    /// Returns false if this folder was already reached through another path.
+    /// macOS exposes the same folder at several paths (firmlinks such as /Users and
+    /// /System/Volumes/Data/Users), so without this check folders get counted twice.
+    func isFirstVisit(_ path: String) -> Bool {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return true }
+        let identity = FolderIdentity(device: info.st_dev, inode: info.st_ino)
         lock.lock()
         defer { lock.unlock() }
-        return _folderCount
+        return visitedFolders.insert(identity).inserted
     }
 
     func incrementFiles() -> (Int, Int) {
@@ -99,6 +105,24 @@ actor FileScanner {
 
     // MARK: - Private Implementation (static for parallel execution)
 
+    /// Virtual or backup folders that mirror real data and would duplicate it
+    private static let skippedPaths: Set<String> = [
+        "/.nofollow",   // virtual mirror of the whole disk
+        "/.resolve",    // virtual mirror of the whole disk
+        "/.vol",        // volfs access by inode
+    ]
+    private static let skippedSuffixes = [
+        "/Volumes/com.apple.TimeMachine.localsnapshots",  // mounted Time Machine snapshots
+        "/Volumes/.timemachine",                          // Time Machine backup mounts
+    ]
+
+    private static func isSkipped(_ path: String) -> Bool {
+        skippedPaths.contains(path) || skippedSuffixes.contains { path.hasSuffix($0) }
+    }
+
+    /// Thrown for folders that should not appear in the tree at all
+    private struct SkippedFolder: Error {}
+
     private static let resourceKeys: Set<URLResourceKey> = [
         .nameKey,
         .isDirectoryKey,
@@ -124,6 +148,13 @@ actor FileScanner {
         let isPackage = values.isPackage ?? false
         let isSymlink = values.isSymbolicLink ?? false
         let isAlias = values.isAliasFile ?? false
+
+        if isDirectory && !isSymlink && !isAlias {
+            let path = url.path
+            if isSkipped(path) || !counter.isFirstVisit(path) {
+                throw SkippedFolder()
+            }
+        }
 
         let size: UInt64
         if usePhysicalSize {

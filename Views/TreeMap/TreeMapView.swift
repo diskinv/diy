@@ -12,6 +12,7 @@ struct TreeMapView: View {
     let root: FileNode
     @Binding var selectedNode: FileNode?
     let colorProvider: (String) -> Color
+    var onZoom: (FileNode) -> Void = { _ in }
 
     @State private var hoveredNode: FileNode?
 
@@ -76,8 +77,7 @@ struct TreeMapView: View {
                         SpatialTapGesture(count: 2)
                             .onEnded { value in
                                 if let node = nodeAt(point: value.location), node.isDirectory {
-                                    selectedNode = node
-                                    NotificationCenter.default.post(name: .zoomIn, object: nil)
+                                    onZoom(node)
                                 }
                             }
                     )
@@ -333,17 +333,11 @@ struct InfoBar: View {
     }
 }
 
-// MARK: - Notifications
-
-extension Notification.Name {
-    static let zoomIn = Notification.Name("zoomIn")
-}
-
 #Preview {
-    let root = FileNode(url: URL(fileURLWithPath: "/"), name: "Root", isDirectory: true, size: 1000)
-    let child1 = FileNode(url: URL(fileURLWithPath: "/a"), name: "Large Folder", isDirectory: true, size: 600)
-    let child2 = FileNode(url: URL(fileURLWithPath: "/b"), name: "Medium.app", isPackage: true, size: 300)
-    let child3 = FileNode(url: URL(fileURLWithPath: "/c"), name: "Small.txt", size: 100)
+    let root = FileNode(url: URL(fileURLWithPath: "/"), isDirectory: true, size: 1000)
+    let child1 = FileNode(url: URL(fileURLWithPath: "/a"), isDirectory: true, size: 600)
+    let child2 = FileNode(url: URL(fileURLWithPath: "/b"), isPackage: true, size: 300)
+    let child3 = FileNode(url: URL(fileURLWithPath: "/c"), size: 100)
     root.children = [child1, child2, child3]
 
     return TreeMapView(

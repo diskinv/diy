@@ -146,9 +146,4 @@ class FileKindColorAssigner {
         nextColorIndex += 1
         return color
     }
-
-    func reset() {
-        assignedColors.removeAll()
-        nextColorIndex = 0
-    }
 }
