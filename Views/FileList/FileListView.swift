@@ -6,102 +6,220 @@
 //
 
 import SwiftUI
+import AppKit
 
 struct FileListView: View {
     @EnvironmentObject private var appState: AppState
-    @State private var expandedNodes: Set<ObjectIdentifier> = []
 
     var body: some View {
         Group {
             if let root = appState.displayRoot {
-                ScrollViewReader { proxy in
-                    List(selection: $appState.selectedNode) {
-                        ForEach(root.children, id: \.id) { node in
-                            NodeRow(
-                                node: node,
-                                expandedNodes: $expandedNodes
-                            )
-                        }
-                    }
-                    .listStyle(.inset(alternatesRowBackgrounds: true))
-                    .onChange(of: appState.selectedNode) { _, newValue in
-                        if let node = newValue {
-                            // Expand all ancestors
-                            expandAncestors(of: node)
-                            // Scroll to the node
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                withAnimation {
-                                    proxy.scrollTo(node.id, anchor: .center)
-                                }
-                            }
-                        }
-                    }
-                }
+                FileOutlineView(root: root, appState: appState)
             }
         }
         .navigationTitle("Files")
     }
-
-    private func expandAncestors(of node: FileNode) {
-        var current = node.parent
-        while let parent = current {
-            expandedNodes.insert(ObjectIdentifier(parent))
-            current = parent.parent
-        }
-    }
 }
 
-struct NodeRow: View {
-    let node: FileNode
-    @Binding var expandedNodes: Set<ObjectIdentifier>
+/// AppKit outline view. It loads only the rows on screen, so folders with huge numbers
+/// of children stay fast. (A SwiftUI List of nested DisclosureGroups hung the app when
+/// revealing a selection inside a big folder.)
+struct FileOutlineView: NSViewRepresentable {
+    let root: FileNode
+    let appState: AppState
 
-    private var isExpanded: Binding<Bool> {
-        Binding(
-            get: { expandedNodes.contains(ObjectIdentifier(node)) },
-            set: { isExpanded in
-                if isExpanded {
-                    expandedNodes.insert(ObjectIdentifier(node))
-                } else {
-                    expandedNodes.remove(ObjectIdentifier(node))
-                }
-            }
-        )
+    func makeCoordinator() -> Coordinator {
+        Coordinator(root: root, appState: appState)
     }
 
-    var body: some View {
-        if node.isDirectory && !node.children.isEmpty {
-            DisclosureGroup(isExpanded: isExpanded) {
-                ForEach(node.children, id: \.id) { child in
-                    NodeRow(
-                        node: child,
-                        expandedNodes: $expandedNodes
-                    )
-                }
-            } label: {
-                FileRow(node: node)
-                    .tag(node)
-                    .id(node.id)
+    func makeNSView(context: Context) -> NSScrollView {
+        let outline = NSOutlineView()
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file"))
+        column.resizingMask = .autoresizingMask
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.headerView = nil
+        outline.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        outline.style = .inset
+        outline.usesAlternatingRowBackgroundColors = true
+        outline.rowHeight = 22
+        outline.dataSource = context.coordinator
+        outline.delegate = context.coordinator
+
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = context.coordinator
+        outline.menu = menu
+
+        context.coordinator.outline = outline
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = outline
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.update(root: root, selected: appState.selectedNode)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+        private static let cellID = NSUserInterfaceItemIdentifier("FileRow")
+
+        private var root: FileNode
+        private let appState: AppState
+        weak var outline: NSOutlineView?
+        /// Set while we change the selection ourselves, so we don't echo it back to AppState
+        private var isSyncingSelection = false
+
+        init(root: FileNode, appState: AppState) {
+            self.root = root
+            self.appState = appState
+        }
+
+        // MARK: Updates from SwiftUI
+
+        func update(root newRoot: FileNode, selected: FileNode?) {
+            guard let outline else { return }
+            if newRoot !== root {
+                root = newRoot
+                outline.reloadData()
+                outline.scrollRowToVisible(0)
             }
-        } else {
-            FileRow(node: node)
-                .tag(node)
-                .id(node.id)
+            reveal(selected, in: outline)
+        }
+
+        /// Expand the selected node's folders, then select and scroll to it
+        private func reveal(_ node: FileNode?, in outline: NSOutlineView) {
+            guard node !== selectedItem(in: outline) else { return }
+            isSyncingSelection = true
+            defer { isSyncingSelection = false }
+
+            guard let node, let folders = foldersBetweenRoot(and: node) else {
+                outline.deselectAll(nil)
+                return
+            }
+            folders.forEach { outline.expandItem($0) }
+            let row = outline.row(forItem: node)
+            guard row >= 0 else { return }
+            outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            outline.scrollRowToVisible(row)
+        }
+
+        /// Folders from just below the root down to the node's parent, or nil if the node isn't under the root
+        private func foldersBetweenRoot(and node: FileNode) -> [FileNode]? {
+            var folders: [FileNode] = []
+            var current = node.parent
+            while let folder = current {
+                if folder === root { return folders.reversed() }
+                folders.append(folder)
+                current = folder.parent
+            }
+            return nil
+        }
+
+        private func selectedItem(in outline: NSOutlineView) -> FileNode? {
+            outline.selectedRow >= 0 ? outline.item(atRow: outline.selectedRow) as? FileNode : nil
+        }
+
+        private func node(_ item: Any?) -> FileNode {
+            (item as? FileNode) ?? root
+        }
+
+        // MARK: Data source
+
+        func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+            node(item).children.count
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+            node(item).children[index]
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+            let folder = node(item)
+            return folder.isDirectory && !folder.children.isEmpty
+        }
+
+        // MARK: Delegate
+
+        func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+            let file = node(item)
+            let row = FileRow(node: file, maxSize: root.size, color: appState.color(for: file.kindName))
+            if let view = outlineView.makeView(withIdentifier: Self.cellID, owner: nil) as? NSHostingView<FileRow> {
+                view.rootView = row
+                return view
+            }
+            let view = NSHostingView(rootView: row)
+            view.sizingOptions = []
+            view.identifier = Self.cellID
+            return view
+        }
+
+        func outlineViewSelectionDidChange(_ notification: Notification) {
+            guard !isSyncingSelection, let outline else { return }
+            appState.selectedNode = selectedItem(in: outline)
+        }
+
+        // MARK: Context menu
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            guard let outline, outline.clickedRow >= 0,
+                  let file = outline.item(atRow: outline.clickedRow) as? FileNode else { return }
+
+            func add(_ title: String, _ action: Selector, enabled: Bool = true) {
+                let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = file
+                item.isEnabled = enabled
+                menu.addItem(item)
+            }
+
+            add("Show in Finder", #selector(showInFinder(_:)))
+            if file.isDirectory {
+                add("Zoom Into", #selector(zoomInto(_:)))
+            }
+            menu.addItem(.separator())
+            add("Move to Trash", #selector(moveToTrash(_:)), enabled: !file.isSpecialItem)
+        }
+
+        @objc private func showInFinder(_ sender: NSMenuItem) {
+            guard let file = sender.representedObject as? FileNode else { return }
+            NSWorkspace.shared.selectFile(file.path, inFileViewerRootedAtPath: "")
+        }
+
+        @objc private func zoomInto(_ sender: NSMenuItem) {
+            guard let file = sender.representedObject as? FileNode else { return }
+            appState.zoomInto(file)
+        }
+
+        @objc private func moveToTrash(_ sender: NSMenuItem) {
+            guard let file = sender.representedObject as? FileNode else { return }
+            do {
+                try FileManager.default.trashItem(at: file.url, resultingItemURL: nil)
+                appState.removeNode(file)
+                outline?.reloadData()
+            } catch {
+                appState.errorMessage = error.localizedDescription
+            }
         }
     }
 }
 
 struct FileRow: View {
     let node: FileNode
-    @EnvironmentObject private var appState: AppState
+    let maxSize: UInt64
+    let color: Color
 
     var body: some View {
         HStack(spacing: 8) {
-            // Icon
             Image(nsImage: node.icon)
                 .resizable()
                 .frame(width: 16, height: 16)
 
-            // Name
             Text(node.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -116,49 +234,16 @@ struct FileRow: View {
                     .lineLimit(1)
             }
 
-            // Size
             Text(FileSizeFormatter.string(from: node.size))
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 70, alignment: .trailing)
 
-            // Size bar
-            SizeBar(
-                size: node.size,
-                maxSize: appState.displayRoot?.size ?? node.size,
-                color: appState.color(for: node.kindName)
-            )
-            .frame(width: 60)
+            SizeBar(size: node.size, maxSize: maxSize, color: color)
+                .frame(width: 60)
         }
         .padding(.vertical, 2)
-        .contextMenu {
-            Button("Show in Finder") {
-                NSWorkspace.shared.selectFile(node.url.path, inFileViewerRootedAtPath: "")
-            }
-
-            if node.isDirectory {
-                Button("Zoom Into") {
-                    appState.zoomInto(node)
-                }
-            }
-
-            Divider()
-
-            Button("Move to Trash", role: .destructive) {
-                moveToTrash(node)
-            }
-            .disabled(node.isSpecialItem)
-        }
-    }
-
-    private func moveToTrash(_ node: FileNode) {
-        do {
-            try FileManager.default.trashItem(at: node.url, resultingItemURL: nil)
-            appState.removeNode(node)
-        } catch {
-            appState.errorMessage = error.localizedDescription
-        }
     }
 }
 
